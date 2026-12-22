@@ -34,6 +34,11 @@ _request_ids = itertools.count(1)
 # finishes first kills the display of the other one.
 _launch_lock = threading.Lock()
 
+# Cloudflare sets a cookie a few seconds after it shows a challenge. Some sites
+# then let the next navigation through, although the challenge page itself never
+# clears. So open the URL again while the challenge is stuck.
+CHALLENGE_RETRY_S = 10
+
 
 class ChallengeError(Exception):
     """The Cloudflare challenge did not clear in time."""
@@ -148,24 +153,42 @@ def handle_v1(body: RequestBody) -> dict:
 
             page.on("download", on_download)
 
-            # Download URLs may interrupt normal navigation, so tolerate
-            # errors when a download was successfully captured.
-            try:
-                page.goto(body.url, timeout=timeout_s * 1000, wait_until="domcontentloaded")
-            except Exception as nav_exc:
-                if captured_download is None:
-                    raise
-                log.info("[%d] Navigation interrupted by download, continuing", request_id)
+            def remaining_s() -> float:
+                return timeout_s - (time.monotonic() - start)
+
+            def open_url() -> None:
+                # Download URLs may interrupt normal navigation, so tolerate
+                # errors when a download was successfully captured.
+                try:
+                    page.goto(
+                        body.url,
+                        timeout=max(remaining_s(), 1) * 1000,
+                        wait_until="domcontentloaded",
+                    )
+                except Exception:
+                    if captured_download is None:
+                        raise
+                    log.info("[%d] Navigation interrupted by download, continuing", request_id)
+
+            open_url()
 
             # The challenge page reloads itself into the real page (or into a
             # download) once the browser passes.
             if challenge.active:
                 log.info("[%d] Cloudflare challenge, waiting for it to clear", request_id)
+            last_open = time.monotonic()
             while challenge.active and captured_download is None:
-                if time.monotonic() - start > timeout_s:
+                if remaining_s() <= 0:
                     raise ChallengeError(
                         f"Cloudflare challenge did not clear within {timeout_s:g}s"
                     )
+                if (
+                    time.monotonic() - last_open > CHALLENGE_RETRY_S
+                    and remaining_s() > CHALLENGE_RETRY_S / 2
+                ):
+                    log.info("[%d] Still challenged, opening the URL again", request_id)
+                    open_url()
+                    last_open = time.monotonic()
                 page.wait_for_timeout(250)
 
             if captured_download is not None:
@@ -182,8 +205,7 @@ def handle_v1(body: RequestBody) -> dict:
                 log_detail("Filename: %s", suggested_filename)
             else:
                 # Normal page: wait for settle, then grab HTML.
-                elapsed = time.monotonic() - start
-                remaining_ms = max((timeout_s - elapsed) * 1000, 1000)
+                remaining_ms = max(remaining_s(), 1) * 1000
                 try:
                     page.wait_for_load_state("networkidle", timeout=remaining_ms)
                 except Exception:
