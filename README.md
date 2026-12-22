@@ -48,7 +48,7 @@ arcesse fetch -o report.pdf https://example.com/files/report.pdf
 | `--output` | `-o` | Write to file instead of stdout |
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
-| `--session` | `-s` | Session ID (persistent browser instance) |
+| `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
 
 ### `arcesse read`
@@ -65,7 +65,7 @@ arcesse read -o page.md https://example.com
 | `--output` | `-o` | Write to file instead of stdout |
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
-| `--session` | `-s` | Session ID |
+| `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
 
 ### `arcesse cookies`
@@ -89,7 +89,7 @@ Cloudflare does not always issue a `cf_clearance` cookie. A site can have no cha
 | `--format` | `-f` | Output format: `netscape` (default) or `json` |
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
-| `--session` | `-s` | Session ID |
+| `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
 
 ## Configuration
