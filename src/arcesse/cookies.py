@@ -24,7 +24,8 @@ def to_netscape_jar(cookies: list[Cookie], user_agent: str = "") -> str:
         prefix = "#HttpOnly_" if c.http_only else ""
         tailmatch = "TRUE" if c.domain.startswith(".") else "FALSE"
         secure = "TRUE" if c.secure else "FALSE"
-        expires = str(int(c.expires)) if c.expires else "0"
+        # The browser reports -1 for a session cookie. curl drops such a line.
+        expires = str(max(int(c.expires), 0))
         lines.append(
             f"{prefix}{c.domain}\t{tailmatch}\t{c.path}\t{secure}\t{expires}\t{c.name}\t{c.value}"
         )
