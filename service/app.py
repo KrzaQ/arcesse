@@ -13,6 +13,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from urllib.parse import urlparse
 
+from browserforge.fingerprints import Fingerprint
+from camoufox.fingerprints import from_browserforge, generate_fingerprint
 from camoufox.sync_api import Camoufox
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -39,13 +41,35 @@ _launch_lock = threading.Lock()
 # clears. So open the URL again while the challenge is stuck.
 CHALLENGE_RETRY_S = 10
 
+# A browser that has one of these already passed Cloudflare on this site.
+CLOUDFLARE_COOKIES = {"cf_clearance", "__cf_bm"}
+
+FF_VERSION = 147
+
 
 class ChallengeError(Exception):
     """The Cloudflare challenge did not clear in time."""
 
 
+def fingerprint_for(user_agent: str) -> Fingerprint | None:
+    """Find a random fingerprint that has the given User-Agent."""
+    if "Windows" in user_agent:
+        target_os = "windows"
+    elif "Macintosh" in user_agent:
+        target_os = "macos"
+    else:
+        target_os = "linux"
+    # Linux has more than one User-Agent, so one attempt is not enough.
+    for _ in range(50):
+        fingerprint = generate_fingerprint(os=target_os)
+        config = from_browserforge(fingerprint, str(FF_VERSION))
+        if config["navigator.userAgent"] == user_agent:
+            return fingerprint
+    return None
+
+
 @contextmanager
-def launch_browser() -> Iterator:
+def launch_browser(fingerprint: Fingerprint | None = None) -> Iterator:
     """Start a browser. Only the start is serialized, not the fetch."""
     camoufox = Camoufox(
         headless="virtual",
@@ -53,7 +77,8 @@ def launch_browser() -> Iterator:
         geoip=True,
         locale="en-US",
         block_webgl=False,
-        ff_version=147,
+        ff_version=FF_VERSION,
+        fingerprint=fingerprint,
         i_know_what_im_doing=True,
     )
     with _launch_lock:
@@ -100,11 +125,35 @@ class ChallengeWatcher:
             self.active = self._last_response_challenged
 
 
+class RequestCookie(BaseModel):
+    name: str
+    value: str
+    domain: str = ""
+    path: str = "/"
+    expiry: float = 0
+    secure: bool = False
+    httpOnly: bool = False
+
+    def for_browser(self, url: str) -> dict:
+        cookie = {
+            "name": self.name,
+            "value": self.value,
+            "expires": self.expiry if self.expiry > 0 else -1,
+            "secure": self.secure,
+            "httpOnly": self.httpOnly,
+        }
+        if self.domain:
+            return {**cookie, "domain": self.domain, "path": self.path}
+        return {**cookie, "url": url}
+
+
 class RequestBody(BaseModel):
     cmd: str
     url: str = ""
     maxTimeout: int = 60000
     debug: bool = False
+    cookies: list[RequestCookie] = []
+    userAgent: str = ""
 
 
 @app.get("/health")
@@ -132,16 +181,30 @@ def handle_v1(body: RequestBody) -> dict:
     start = time.monotonic()
 
     try:
-        with launch_browser() as browser:
+        cookies_in = body.cookies
+        fingerprint = None
+        if cookies_in and body.userAgent:
+            fingerprint = fingerprint_for(body.userAgent)
+            if fingerprint is None:
+                # Cloudflare would reject the cookies with another User-Agent.
+                log.warning("[%d] Unknown User-Agent, ignoring the cookies", request_id)
+                cookies_in = []
+
+        with launch_browser(fingerprint) as browser:
             context = browser.contexts[0] if browser.contexts else browser.new_context()
+            if cookies_in:
+                log.info("[%d] Using %d cookies from the client", request_id, len(cookies_in))
+                context.add_cookies([c.for_browser(body.url) for c in cookies_in])
             page = context.new_page()
             challenge = ChallengeWatcher(page, log_detail)
 
             # Navigate to the site origin first so the real request has
             # Referer and Sec-Fetch-Site: same-origin (like a real user).
-            parsed = urlparse(body.url)
-            origin = f"{parsed.scheme}://{parsed.netloc}/"
-            page.goto(origin, timeout=timeout_s * 1000, wait_until="domcontentloaded")
+            # Cloudflare cookies from an earlier visit make this step useless.
+            if not CLOUDFLARE_COOKIES.intersection(c.name for c in cookies_in):
+                parsed = urlparse(body.url)
+                origin = f"{parsed.scheme}://{parsed.netloc}/"
+                page.goto(origin, timeout=timeout_s * 1000, wait_until="domcontentloaded")
 
             # Listen for downloads only on the real navigation (not the
             # origin warm-up) so we don't accidentally capture the wrong one.
