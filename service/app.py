@@ -9,7 +9,7 @@ import os
 import pathlib
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from urllib.parse import urlparse
 
@@ -25,7 +25,8 @@ logging.basicConfig(
 
 app = FastAPI()
 
-# Log lines carry a request number. The URL itself appears only at LOG_LEVEL=debug.
+# Log lines carry a request number. The URL itself appears only when the request
+# sets `debug` or the service runs with LOG_LEVEL=debug.
 _request_ids = itertools.count(1)
 
 # Camoufox picks a free X display by looking at the lock files in /tmp. Two
@@ -64,8 +65,9 @@ class ChallengeWatcher:
     Cloudflare marks every challenge response with `cf-mitigated: challenge`.
     """
 
-    def __init__(self, page) -> None:
+    def __init__(self, page, log_detail: Callable[..., None]) -> None:
         self._page = page
+        self._log_detail = log_detail
         self._last_response_challenged = False
         self.active = False
         page.on("response", self._on_response)
@@ -79,6 +81,12 @@ class ChallengeWatcher:
         self._last_response_challenged = (
             response.headers.get("cf-mitigated", "").lower() == "challenge"
         )
+        self._log_detail(
+            "Response %d%s: %s",
+            response.status,
+            " (challenge)" if self._last_response_challenged else "",
+            response.url,
+        )
 
     def _on_navigated(self, frame) -> None:
         # The old document stays on screen until the navigation commits, so the
@@ -91,6 +99,7 @@ class RequestBody(BaseModel):
     cmd: str
     url: str = ""
     maxTimeout: int = 60000
+    debug: bool = False
 
 
 @app.get("/health")
@@ -109,14 +118,19 @@ def handle_v1(body: RequestBody) -> dict:
     timeout_s = body.maxTimeout / 1000
     request_id = next(_request_ids)
     log.info("[%d] Fetching (timeout=%ss)", request_id, timeout_s)
-    log.debug("[%d] URL: %s", request_id, body.url)
+
+    def log_detail(msg: str, *args, **kwargs) -> None:
+        level = logging.INFO if body.debug else logging.DEBUG
+        log.log(level, f"[%d] {msg}", request_id, *args, **kwargs)
+
+    log_detail("URL: %s", body.url)
     start = time.monotonic()
 
     try:
         with launch_browser() as browser:
             context = browser.contexts[0] if browser.contexts else browser.new_context()
             page = context.new_page()
-            challenge = ChallengeWatcher(page)
+            challenge = ChallengeWatcher(page, log_detail)
 
             # Navigate to the site origin first so the real request has
             # Referer and Sec-Fetch-Site: same-origin (like a real user).
@@ -165,7 +179,7 @@ def handle_v1(body: RequestBody) -> dict:
                 log.info(
                     "[%d] Download captured (%d bytes)", request_id, len(dl_bytes)
                 )
-                log.debug("[%d] Filename: %s", request_id, suggested_filename)
+                log_detail("Filename: %s", suggested_filename)
             else:
                 # Normal page: wait for settle, then grab HTML.
                 elapsed = time.monotonic() - start
@@ -200,6 +214,7 @@ def handle_v1(body: RequestBody) -> dict:
 
         elapsed = time.monotonic() - start
         log.info("[%d] Fetched in %.1fs", request_id, elapsed)
+        log_detail("Final URL: %s (%d characters)", final_url, len(response_body))
 
         return {
             "status": "ok",
@@ -218,7 +233,7 @@ def handle_v1(body: RequestBody) -> dict:
             "endTimestamp": int(time.monotonic() * 1000),
         }
     except Exception as exc:
-        # Playwright puts the URL in its messages, so the details are debug only.
+        # Playwright puts the URL in its messages, so they count as details.
         log.error("[%d] Failed: %s", request_id, type(exc).__name__)
-        log.debug("[%d] Details", request_id, exc_info=True)
+        log_detail("Details", exc_info=True)
         return {"status": "error", "message": str(exc)}

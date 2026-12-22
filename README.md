@@ -48,6 +48,7 @@ arcesse fetch -o report.pdf https://example.com/files/report.pdf
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID (persistent browser instance) |
+| `--debug` | | Log details of this request, with the URL, in the backend |
 
 ### `arcesse read`
 
@@ -64,6 +65,7 @@ arcesse read -o page.md https://example.com
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID |
+| `--debug` | | Log details of this request, with the URL, in the backend |
 
 ### `arcesse cookies`
 
@@ -83,6 +85,7 @@ arcesse cookies -f json https://protected-site.com
 | `--timeout` | `-t` | Timeout in milliseconds |
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID |
+| `--debug` | | Log details of this request, with the URL, in the backend |
 
 ## Configuration
 
@@ -110,7 +113,7 @@ arcesse --backend-url http://localhost:8192 fetch https://example.com
 
 Ports are configurable via `.env` or environment variables: `CAMOUFOX_PORT`, `FLARESOLVERR_PORT`, `BYPARR_PORT`.
 
-The Camoufox service does not log the URLs that it fetches. To see them, and full error details, set `CAMOUFOX_LOG_LEVEL=debug`.
+The Camoufox service does not log the URLs that it fetches. To see them, and full error details, pass `--debug` to one `arcesse` command, or set `CAMOUFOX_LOG_LEVEL=debug` for all requests. Read the log with `docker logs arcesse-camoufox`.
 
 The Python packages of the service are pinned in `service/uv.lock`, and the browser build is pinned in `service/install_browser.py`.
 

@@ -9,11 +9,17 @@ from arcesse.errors import BackendError, BackendUnavailableError, ChallengeFaile
 class FlareSolverrBackend:
     """FlareSolverr v3 backend."""
 
-    def __init__(self, base_url: str = "http://localhost:8191") -> None:
+    def __init__(
+        self, base_url: str = "http://localhost:8191", *, debug: bool = False
+    ) -> None:
         self._base_url = base_url.rstrip("/")
+        self._debug = debug
         self._client = httpx.Client(timeout=120.0)
 
     def _post_command(self, payload: dict) -> dict:
+        if self._debug:
+            # Extension of the Camoufox service.
+            payload = {**payload, "debug": True}
         try:
             resp = self._client.post(f"{self._base_url}/v1", json=payload)
         except httpx.ConnectError as exc:
