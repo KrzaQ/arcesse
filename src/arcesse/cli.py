@@ -4,9 +4,11 @@ import base64
 
 import click
 
+from arcesse.backends.base import Backend
+from arcesse.backends.cookie_store import CookieStoreBackend
 from arcesse.backends.flaresolverr import FlareSolverrBackend
 from arcesse.client import fetch, format_cookies, get_cookies, read_html
-from arcesse.config import resolve_backend_url, resolve_timeout
+from arcesse.config import resolve_backend_url, resolve_cookies_dir, resolve_timeout
 from arcesse.cookies import CLEARANCE_COOKIE
 from arcesse.errors import ArcesseError
 
@@ -15,8 +17,17 @@ def _log(msg: str) -> None:
     click.echo(msg, err=True)
 
 
-def _make_backend(backend_url: str, *, debug: bool) -> FlareSolverrBackend:
-    return FlareSolverrBackend(base_url=backend_url, debug=debug)
+def _make_backend(
+    backend_url: str, *, debug: bool, cookies_dir: str | None
+) -> Backend:
+    backend = FlareSolverrBackend(base_url=backend_url, debug=debug)
+    directory = resolve_cookies_dir(cookies_dir)
+    if directory is None:
+        return backend
+    try:
+        return CookieStoreBackend(backend, directory)
+    except OSError as exc:
+        raise click.ClickException(f"cannot use cookie directory: {exc}")
 
 
 def _parse_headers(header_values: tuple[str, ...]) -> dict[str, str] | None:
@@ -58,6 +69,12 @@ def main() -> None:
 @click.option(
     "--debug", is_flag=True, help="Log details of this request, with the URL, in the backend."
 )
+@click.option(
+    "--cookies-dir",
+    default=None,
+    type=click.Path(file_okay=False),
+    help="Reuse and save the cookies of each host in this directory.",
+)
 def fetch_cmd(
     url: str,
     method: str,
@@ -68,12 +85,13 @@ def fetch_cmd(
     backend_url: str | None,
     session: str | None,
     debug: bool,
+    cookies_dir: str | None,
 ) -> None:
     """Fetch a URL and print the response body."""
     resolved_url = resolve_backend_url(backend_url)
     resolved_timeout = resolve_timeout(timeout)
     headers = _parse_headers(header)
-    backend = _make_backend(resolved_url, debug=debug)
+    backend = _make_backend(resolved_url, debug=debug, cookies_dir=cookies_dir)
 
     _log(f"arcesse: fetching {url} via {resolved_url}")
 
@@ -133,6 +151,12 @@ def fetch_cmd(
 @click.option(
     "--debug", is_flag=True, help="Log details of this request, with the URL, in the backend."
 )
+@click.option(
+    "--cookies-dir",
+    default=None,
+    type=click.Path(file_okay=False),
+    help="Reuse and save the cookies of each host in this directory.",
+)
 def cookies_cmd(
     url: str,
     fmt: str,
@@ -140,11 +164,12 @@ def cookies_cmd(
     backend_url: str | None,
     session: str | None,
     debug: bool,
+    cookies_dir: str | None,
 ) -> None:
     """Solve Cloudflare challenge and print cookies."""
     resolved_url = resolve_backend_url(backend_url)
     resolved_timeout = resolve_timeout(timeout)
-    backend = _make_backend(resolved_url, debug=debug)
+    backend = _make_backend(resolved_url, debug=debug, cookies_dir=cookies_dir)
 
     _log(f"arcesse: solving challenge for {url} via {resolved_url}")
 
@@ -181,6 +206,12 @@ def cookies_cmd(
 @click.option(
     "--debug", is_flag=True, help="Log details of this request, with the URL, in the backend."
 )
+@click.option(
+    "--cookies-dir",
+    default=None,
+    type=click.Path(file_okay=False),
+    help="Reuse and save the cookies of each host in this directory.",
+)
 def read_cmd(
     url: str,
     output: str | None,
@@ -188,11 +219,12 @@ def read_cmd(
     backend_url: str | None,
     session: str | None,
     debug: bool,
+    cookies_dir: str | None,
 ) -> None:
     """Fetch a URL and print as readable text."""
     resolved_url = resolve_backend_url(backend_url)
     resolved_timeout = resolve_timeout(timeout)
-    backend = _make_backend(resolved_url, debug=debug)
+    backend = _make_backend(resolved_url, debug=debug, cookies_dir=cookies_dir)
 
     _log(f"arcesse: reading {url} via {resolved_url}")
 

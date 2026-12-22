@@ -43,12 +43,15 @@ class FlareSolverrBackend:
         headers: dict[str, str] | None = None,
         session: str | None = None,
         timeout: int = 60000,
+        cookies: list[Cookie] | None = None,
+        user_agent: str = "",
     ) -> Solution:
         payload: dict = {"cmd": "request.get", "url": url, "maxTimeout": timeout}
         if session:
             payload["session"] = session
         if headers:
             payload["headers"] = headers
+        self._add_cookies(payload, cookies, user_agent)
         return self._parse_solution(self._post_command(payload))
 
     def post(
@@ -59,6 +62,8 @@ class FlareSolverrBackend:
         headers: dict[str, str] | None = None,
         session: str | None = None,
         timeout: int = 60000,
+        cookies: list[Cookie] | None = None,
+        user_agent: str = "",
     ) -> Solution:
         payload: dict = {"cmd": "request.post", "url": url, "maxTimeout": timeout}
         if data:
@@ -67,6 +72,7 @@ class FlareSolverrBackend:
             payload["session"] = session
         if headers:
             payload["headers"] = headers
+        self._add_cookies(payload, cookies, user_agent)
         return self._parse_solution(self._post_command(payload))
 
     def create_session(self, session_id: str | None = None) -> str:
@@ -82,6 +88,28 @@ class FlareSolverrBackend:
     def list_sessions(self) -> list[str]:
         data = self._post_command({"cmd": "sessions.list"})
         return data.get("sessions", [])
+
+    @staticmethod
+    def _add_cookies(
+        payload: dict, cookies: list[Cookie] | None, user_agent: str
+    ) -> None:
+        if not cookies:
+            return
+        payload["cookies"] = [
+            {
+                "name": c.name,
+                "value": c.value,
+                "domain": c.domain,
+                "path": c.path,
+                "expiry": c.expires,
+                "secure": c.secure,
+                "httpOnly": c.http_only,
+            }
+            for c in cookies
+        ]
+        if user_agent:
+            # Extension of the Camoufox service.
+            payload["userAgent"] = user_agent
 
     @staticmethod
     def _parse_solution(data: dict) -> Solution:

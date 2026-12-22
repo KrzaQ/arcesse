@@ -41,6 +41,8 @@ class Backend(Protocol):
         headers: dict[str, str] | None = None,
         session: str | None = None,
         timeout: int = 60000,
+        cookies: list[Cookie] | None = None,
+        user_agent: str = "",
     ) -> Solution: ...
 
     def post(
@@ -51,6 +53,8 @@ class Backend(Protocol):
         headers: dict[str, str] | None = None,
         session: str | None = None,
         timeout: int = 60000,
+        cookies: list[Cookie] | None = None,
+        user_agent: str = "",
     ) -> Solution: ...
 
     def create_session(self, session_id: str | None = None) -> str: ...

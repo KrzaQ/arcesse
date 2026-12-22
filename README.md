@@ -50,6 +50,7 @@ arcesse fetch -o report.pdf https://example.com/files/report.pdf
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
+| `--cookies-dir` | | Reuse and save the cookies of each host in this directory |
 
 ### `arcesse read`
 
@@ -67,6 +68,7 @@ arcesse read -o page.md https://example.com
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
+| `--cookies-dir` | | Reuse and save the cookies of each host in this directory |
 
 ### `arcesse cookies`
 
@@ -91,6 +93,7 @@ Cloudflare does not always issue a `cf_clearance` cookie. A site can have no cha
 | `--backend-url` | `-b` | Backend service URL |
 | `--session` | `-s` | Session ID (FlareSolverr only) |
 | `--debug` | | Log details of this request, with the URL, in the backend |
+| `--cookies-dir` | | Reuse and save the cookies of each host in this directory |
 
 ## Configuration
 
@@ -98,8 +101,22 @@ Cloudflare does not always issue a `cf_clearance` cookie. A site can have no cha
 |---------|---------|---------|
 | Backend URL | `ARCESSE_BACKEND_URL` | `http://localhost:8191` |
 | Timeout | `ARCESSE_TIMEOUT` | `60000` (ms) |
+| Cookie directory | `ARCESSE_COOKIES_DIR` | none, keep no cookies |
 
 CLI flags override env vars, which override defaults.
+
+## Reusing cookies
+
+By default every request starts with a clean browser and solves the challenge again. With a cookie directory, arcesse keeps the cookies between requests:
+
+```bash
+arcesse read --cookies-dir ~/.cache/arcesse https://protected-site.com/page/1
+arcesse read --cookies-dir ~/.cache/arcesse https://protected-site.com/page/2  # no new challenge
+```
+
+Each host has one file, `<host>.txt`, with its cookies and the User-Agent. The client sends both to the service, and the service starts a browser with the same User-Agent. When the cookies are no longer valid, the service solves the challenge again, and the client saves the new cookies. The files are in the Netscape format, so curl can use them too.
+
+The file names show which hosts you visited, and a site can recognize you between requests. Delete the file of a host to start clean.
 
 ## Backend
 
