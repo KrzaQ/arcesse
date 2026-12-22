@@ -5,8 +5,9 @@ import base64
 import click
 
 from arcesse.backends.flaresolverr import FlareSolverrBackend
-from arcesse.client import fetch, get_cookies, read_html
+from arcesse.client import fetch, format_cookies, get_cookies, read_html
 from arcesse.config import resolve_backend_url, resolve_timeout
+from arcesse.cookies import CLEARANCE_COOKIE
 from arcesse.errors import ArcesseError
 
 
@@ -148,18 +149,21 @@ def cookies_cmd(
     _log(f"arcesse: solving challenge for {url} via {resolved_url}")
 
     try:
-        cookie_text = get_cookies(
+        solution = get_cookies(
             backend,
             url,
             session=session,
             timeout=resolved_timeout,
-            fmt=fmt,
         )
     except ArcesseError as exc:
         _log(f"arcesse: error: {exc}")
         raise SystemExit(1)
 
-    click.echo(cookie_text)
+    if solution.user_agent:
+        _log(f"arcesse: User-Agent: {solution.user_agent}")
+    if not any(c.name == CLEARANCE_COOKIE for c in solution.cookies):
+        _log(f"arcesse: note: Cloudflare issued no {CLEARANCE_COOKIE} cookie")
+    click.echo(format_cookies(solution, fmt))
 
 
 @main.command("read")

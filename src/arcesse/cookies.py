@@ -4,14 +4,22 @@ import json
 
 from arcesse.backends.base import Cookie
 
+CLEARANCE_COOKIE = "cf_clearance"
 
-def to_netscape_jar(cookies: list[Cookie]) -> str:
-    """Format cookies as a Netscape cookie jar file (compatible with curl -b)."""
+
+def to_netscape_jar(cookies: list[Cookie], user_agent: str = "") -> str:
+    """Format cookies as a Netscape cookie jar file (compatible with curl -b).
+
+    Cloudflare accepts the cookies only with the User-Agent that got them, so
+    the jar carries it in a comment.
+    """
     lines = [
         "# Netscape HTTP Cookie File",
         "# https://curl.se/docs/http-cookies.html",
-        "",
     ]
+    if user_agent:
+        lines.append(f"# User-Agent: {user_agent}")
+    lines.append("")
     for c in cookies:
         prefix = "#HttpOnly_" if c.http_only else ""
         tailmatch = "TRUE" if c.domain.startswith(".") else "FALSE"

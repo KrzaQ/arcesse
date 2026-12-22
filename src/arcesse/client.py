@@ -30,13 +30,16 @@ def get_cookies(
     *,
     session: str | None = None,
     timeout: int = 60000,
-    fmt: str = "netscape",
-) -> str:
-    """Fetch a URL to solve the challenge, then return cookies in the requested format."""
-    solution = backend.get(url, session=session, timeout=timeout)
+) -> Solution:
+    """Fetch a URL to solve the challenge. The solution carries the cookies."""
+    return backend.get(url, session=session, timeout=timeout)
+
+
+def format_cookies(solution: Solution, fmt: str = "netscape") -> str:
+    """Format the cookies of a solution as a Netscape jar or as JSON."""
     if fmt == "json":
         return to_json(solution.cookies)
-    return to_netscape_jar(solution.cookies)
+    return to_netscape_jar(solution.cookies, solution.user_agent)
 
 
 def read_html(

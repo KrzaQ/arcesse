@@ -19,7 +19,8 @@ arcesse read https://protected-site.com
 
 # Get cookies, then reuse with curl
 arcesse cookies https://protected-site.com > cookies.txt
-curl -b cookies.txt https://protected-site.com/api/data
+ua=$(sed -n 's/^# User-Agent: //p' cookies.txt)
+curl -b cookies.txt -A "$ua" https://protected-site.com/api/data
 ```
 
 ## Commands
@@ -78,6 +79,10 @@ arcesse cookies https://protected-site.com > cookies.txt
 # JSON format
 arcesse cookies -f json https://protected-site.com
 ```
+
+Cloudflare accepts the cookies only together with the User-Agent of the browser that got them. The User-Agent can change with every run. `arcesse cookies` prints it to stderr, and writes it as a `# User-Agent:` comment in the Netscape file.
+
+Cloudflare does not always issue a `cf_clearance` cookie. A site can have no challenge, or accept the other cookies. `arcesse cookies` prints a note when `cf_clearance` is missing.
 
 | Flag | Short | Description |
 |------|-------|-------------|
