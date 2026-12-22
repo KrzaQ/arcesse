@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import itertools
 import logging
 import os
 import pathlib
@@ -23,6 +24,9 @@ logging.basicConfig(
 )
 
 app = FastAPI()
+
+# Log lines carry a request number. The URL itself appears only at LOG_LEVEL=debug.
+_request_ids = itertools.count(1)
 
 # Camoufox picks a free X display by looking at the lock files in /tmp. Two
 # launches at the same time can pick the same display, and then the request that
@@ -70,7 +74,9 @@ def handle_v1(body: RequestBody) -> dict:
         return {"status": "error", "message": "Missing url"}
 
     timeout_s = body.maxTimeout / 1000
-    log.info("Fetching %s (timeout=%ss)", body.url, timeout_s)
+    request_id = next(_request_ids)
+    log.info("[%d] Fetching (timeout=%ss)", request_id, timeout_s)
+    log.debug("[%d] URL: %s", request_id, body.url)
     start = time.monotonic()
 
     try:
@@ -101,7 +107,7 @@ def handle_v1(body: RequestBody) -> dict:
             except Exception as nav_exc:
                 if captured_download is None:
                     raise
-                log.info("Navigation interrupted by download, continuing")
+                log.info("[%d] Navigation interrupted by download, continuing", request_id)
 
             cookies_raw = context.cookies()
             user_agent = page.evaluate("() => navigator.userAgent")
@@ -115,10 +121,9 @@ def handle_v1(body: RequestBody) -> dict:
                 final_url = captured_download.url
                 is_download = True
                 log.info(
-                    "Download captured: %s (%d bytes)",
-                    suggested_filename,
-                    len(dl_bytes),
+                    "[%d] Download captured (%d bytes)", request_id, len(dl_bytes)
                 )
+                log.debug("[%d] Filename: %s", request_id, suggested_filename)
             else:
                 # Normal page: wait for settle, then grab HTML.
                 elapsed = time.monotonic() - start
@@ -148,7 +153,7 @@ def handle_v1(body: RequestBody) -> dict:
         ]
 
         elapsed = time.monotonic() - start
-        log.info("Fetched %s in %.1fs", body.url, elapsed)
+        log.info("[%d] Fetched in %.1fs", request_id, elapsed)
 
         return {
             "status": "ok",
@@ -167,5 +172,7 @@ def handle_v1(body: RequestBody) -> dict:
             "endTimestamp": int(time.monotonic() * 1000),
         }
     except Exception as exc:
-        log.exception("Failed to fetch %s", body.url)
+        # Playwright puts the URL in its messages, so the details are debug only.
+        log.error("[%d] Failed: %s", request_id, type(exc).__name__)
+        log.debug("[%d] Details", request_id, exc_info=True)
         return {"status": "error", "message": str(exc)}

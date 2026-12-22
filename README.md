@@ -110,6 +110,8 @@ arcesse --backend-url http://localhost:8192 fetch https://example.com
 
 Ports are configurable via `.env` or environment variables: `CAMOUFOX_PORT`, `FLARESOLVERR_PORT`, `BYPARR_PORT`.
 
+The Camoufox service does not log the URLs that it fetches. To see them, and full error details, set `CAMOUFOX_LOG_LEVEL=debug`.
+
 The backend architecture is pluggable — see `src/arcesse/backends/base.py` for the protocol that backends implement.
 
 ## Requirements
