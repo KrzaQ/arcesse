@@ -34,6 +34,10 @@ _request_ids = itertools.count(1)
 _launch_lock = threading.Lock()
 
 
+class ChallengeError(Exception):
+    """The Cloudflare challenge did not clear in time."""
+
+
 @contextmanager
 def launch_browser() -> Iterator:
     """Start a browser. Only the start is serialized, not the fetch."""
@@ -52,6 +56,35 @@ def launch_browser() -> Iterator:
         yield browser
     finally:
         camoufox.__exit__(None, None, None)
+
+
+class ChallengeWatcher:
+    """Tracks whether the page on screen is a Cloudflare challenge.
+
+    Cloudflare marks every challenge response with `cf-mitigated: challenge`.
+    """
+
+    def __init__(self, page) -> None:
+        self._page = page
+        self._last_response_challenged = False
+        self.active = False
+        page.on("response", self._on_response)
+        page.on("framenavigated", self._on_navigated)
+
+    def _on_response(self, response) -> None:
+        if not response.request.is_navigation_request():
+            return
+        if response.frame != self._page.main_frame:
+            return
+        self._last_response_challenged = (
+            response.headers.get("cf-mitigated", "").lower() == "challenge"
+        )
+
+    def _on_navigated(self, frame) -> None:
+        # The old document stays on screen until the navigation commits, so the
+        # response alone does not mean that the challenge is gone.
+        if frame == self._page.main_frame:
+            self.active = self._last_response_challenged
 
 
 class RequestBody(BaseModel):
@@ -83,6 +116,7 @@ def handle_v1(body: RequestBody) -> dict:
         with launch_browser() as browser:
             context = browser.contexts[0] if browser.contexts else browser.new_context()
             page = context.new_page()
+            challenge = ChallengeWatcher(page)
 
             # Navigate to the site origin first so the real request has
             # Referer and Sec-Fetch-Site: same-origin (like a real user).
@@ -109,8 +143,16 @@ def handle_v1(body: RequestBody) -> dict:
                     raise
                 log.info("[%d] Navigation interrupted by download, continuing", request_id)
 
-            cookies_raw = context.cookies()
-            user_agent = page.evaluate("() => navigator.userAgent")
+            # The challenge page reloads itself into the real page (or into a
+            # download) once the browser passes.
+            if challenge.active:
+                log.info("[%d] Cloudflare challenge, waiting for it to clear", request_id)
+            while challenge.active and captured_download is None:
+                if time.monotonic() - start > timeout_s:
+                    raise ChallengeError(
+                        f"Cloudflare challenge did not clear within {timeout_s:g}s"
+                    )
+                page.wait_for_timeout(250)
 
             if captured_download is not None:
                 # File download path: read bytes before context closes.
@@ -136,6 +178,10 @@ def handle_v1(body: RequestBody) -> dict:
                 final_url = page.url
                 is_download = False
                 suggested_filename = ""
+
+            # Read these last, so that they include the cf_clearance cookie.
+            cookies_raw = context.cookies()
+            user_agent = page.evaluate("() => navigator.userAgent")
 
             page.close()
 
