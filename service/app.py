@@ -6,7 +6,10 @@ import base64
 import logging
 import os
 import pathlib
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import urlparse
 
 from camoufox.sync_api import Camoufox
@@ -20,6 +23,31 @@ logging.basicConfig(
 )
 
 app = FastAPI()
+
+# Camoufox picks a free X display by looking at the lock files in /tmp. Two
+# launches at the same time can pick the same display, and then the request that
+# finishes first kills the display of the other one.
+_launch_lock = threading.Lock()
+
+
+@contextmanager
+def launch_browser() -> Iterator:
+    """Start a browser. Only the start is serialized, not the fetch."""
+    camoufox = Camoufox(
+        headless="virtual",
+        humanize=True,
+        geoip=True,
+        locale="en-US",
+        block_webgl=False,
+        ff_version=147,
+        i_know_what_im_doing=True,
+    )
+    with _launch_lock:
+        browser = camoufox.__enter__()
+    try:
+        yield browser
+    finally:
+        camoufox.__exit__(None, None, None)
 
 
 class RequestBody(BaseModel):
@@ -46,15 +74,7 @@ def handle_v1(body: RequestBody) -> dict:
     start = time.monotonic()
 
     try:
-        with Camoufox(
-            headless="virtual",
-            humanize=True,
-            geoip=True,
-            locale="en-US",
-            block_webgl=False,
-            ff_version=147,
-            i_know_what_im_doing=True,
-        ) as browser:
+        with launch_browser() as browser:
             context = browser.contexts[0] if browser.contexts else browser.new_context()
             page = context.new_page()
 
