@@ -19,10 +19,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV LIBGL_ALWAYS_SOFTWARE=1
 
 WORKDIR /app
-COPY pyproject.toml .
+COPY --from=ghcr.io/astral-sh/uv:0.7.16 /uv /usr/local/bin/uv
+ENV PATH="/app/.venv/bin:$PATH"
 
-RUN pip install --no-cache-dir . \
-    && python -m camoufox fetch
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-cache --no-python-downloads
+
+COPY install_browser.py .
+RUN python install_browser.py
 
 COPY app.py .
 

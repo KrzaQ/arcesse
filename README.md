@@ -112,6 +112,8 @@ Ports are configurable via `.env` or environment variables: `CAMOUFOX_PORT`, `FL
 
 The Camoufox service does not log the URLs that it fetches. To see them, and full error details, set `CAMOUFOX_LOG_LEVEL=debug`.
 
+The Python packages of the service are pinned in `service/uv.lock`, and the browser build is pinned in `service/install_browser.py`.
+
 The backend architecture is pluggable — see `src/arcesse/backends/base.py` for the protocol that backends implement.
 
 ## Requirements
