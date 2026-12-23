@@ -47,6 +47,16 @@ docker compose --profile byparr up -d         # port 8193
 arcesse --backend-url http://localhost:8192 fetch https://example.com
 ```
 
+## Releases
+
+The version in `pyproject.toml` covers the client and the service.
+
+1. Change `version` in `pyproject.toml` and run `uv lock`.
+2. Describe the changes in `CHANGELOG.md`.
+3. Commit, then create an annotated tag: `git tag -a v0.4.0 -m "arcesse 0.4.0"`.
+4. Run `make install`, or `arcesse --version` keeps showing the old number.
+5. Push the branch and the tag to both remotes.
+
 ## Adding a New Backend
 
 1. Create `src/arcesse/backends/newbackend.py` with a class matching the `Backend` protocol methods: `get()`, `post()`, `create_session()`, `destroy_session()`, `list_sessions()`
